@@ -1,0 +1,265 @@
+/**
+ * Help Video Hub Companion — "Help Videos" gallery styles.
+ *
+ * Plain CSS, scoped under .hvh-companion so it never leaks into the rest of
+ * wp-admin. Repeated values live in custom properties.
+ *
+ * Layout: a friendly intro, a search box, then category sections of cards.
+ * A card opens a modal lightbox player (.hvh-modal).
+ */
+
+.hvh-companion {
+	--hvh-gap: 1.5rem;
+	--hvh-card-bg: #fff;
+	--hvh-border: #c3c4c7; /* WP admin border gray */
+	--hvh-border-soft: #dcdcde;
+	--hvh-radius: 6px;
+	--hvh-text: #1d2327;
+	--hvh-text-muted: #50575e; /* ~7:1 on white — comfortably AAA */
+	--hvh-accent: var(--wp-admin-theme-color, #2271b1); /* Follows the admin color scheme. */
+	--hvh-card-min: 240px;
+}
+
+/* ---- Intro ----
+ * The welcome box is now a native .notice.notice-info.is-dismissible; core
+ * styles the box and its dismiss button, so no custom rules are needed here.
+ */
+
+/* ---- Search ---- */
+
+.hvh-companion .hvh-search {
+	margin: 0 0 1.25rem;
+}
+
+.hvh-companion .hvh-search__input {
+	width: 100%;
+	max-width: 360px;
+	padding: 0.4rem 0.6rem;
+}
+
+.hvh-companion .hvh-search__empty {
+	color: var(--hvh-text-muted);
+	font-style: italic;
+}
+
+/* ---- Sections & grid ---- */
+
+.hvh-companion .hvh-section {
+	margin: 0 0 2rem;
+}
+
+.hvh-companion .hvh-section__heading {
+	margin: 0 0 0.75rem;
+	font-size: 0.85rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--hvh-text-muted);
+}
+
+.hvh-companion .hvh-section__grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(var(--hvh-card-min), 1fr));
+	gap: var(--hvh-gap);
+}
+
+/* ---- Card ---- */
+
+.hvh-companion .hvh-card {
+	display: flex;
+	flex-direction: column;
+	text-align: left;
+	padding: 0;
+	background: var(--hvh-card-bg);
+	border: 1px solid var(--hvh-border);
+	border-radius: var(--hvh-radius);
+	overflow: hidden;
+	cursor: pointer;
+	font: inherit;
+	color: inherit;
+	transition: box-shadow 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.hvh-companion .hvh-card:hover {
+	border-color: var(--hvh-accent);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+	transform: translateY(-1px);
+}
+
+.hvh-companion .hvh-card:focus-visible {
+	outline: 2px solid var(--hvh-accent);
+	outline-offset: 2px;
+}
+
+.hvh-companion .hvh-card__media {
+	position: relative;
+	display: block;
+	aspect-ratio: 16 / 9;
+	background: #1d2327;
+}
+
+.hvh-companion .hvh-card__thumb {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+
+.hvh-companion .hvh-card__thumb--placeholder {
+	background: linear-gradient(135deg, #2c3338, #50575e);
+}
+
+/* Play affordance: a translucent disc with a CSS triangle. */
+.hvh-companion .hvh-card__play {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 48px;
+	height: 48px;
+	transform: translate(-50%, -50%);
+	border-radius: 50%;
+	background: rgba(0, 0, 0, 0.55);
+	display: grid;
+	place-items: center;
+}
+
+.hvh-companion .hvh-card__play::after {
+	content: "";
+	width: 0;
+	height: 0;
+	margin-left: 3px;
+	border-style: solid;
+	border-width: 9px 0 9px 15px;
+	border-color: transparent transparent transparent #fff;
+}
+
+.hvh-companion .hvh-card:hover .hvh-card__play {
+	background: var(--hvh-accent);
+}
+
+.hvh-companion .hvh-card__runtime {
+	position: absolute;
+	right: 6px;
+	bottom: 6px;
+	padding: 1px 6px;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	color: #fff;
+	background: rgba(0, 0, 0, 0.75);
+	border-radius: 3px;
+}
+
+.hvh-companion .hvh-card__body {
+	display: block;
+	padding: 0.7rem 0.8rem 0.85rem;
+}
+
+.hvh-companion .hvh-card__title {
+	display: block;
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--hvh-text);
+}
+
+/* ---- Modal lightbox ---- */
+
+/*
+ * Defensive: this is exactly what the browser's UA stylesheet already does for
+ * `<dialog>`, but some admin themes/resets touch `dialog { display }` globally,
+ * which leaves a closed dialog rendered in-flow (visible under the grid,
+ * showing whatever it last held) instead of hidden. Re-assert it here so the
+ * modal is never visible except while actually open.
+ */
+.hvh-modal:not( [open] ) {
+	display: none;
+}
+
+.hvh-modal {
+	width: min(900px, 92vw);
+	max-width: 92vw;
+	padding: 0;
+	border: 0;
+	border-radius: 8px;
+	box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+
+.hvh-modal::backdrop {
+	background: rgba(0, 0, 0, 0.6);
+}
+
+.hvh-modal__bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	padding: 0.6rem 0.75rem;
+}
+
+.hvh-modal__bar .hvh-modal__title {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.hvh-modal__close {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	margin-left: auto;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	cursor: pointer;
+	color: var(--hvh-text-muted);
+}
+
+.hvh-modal__close:hover {
+	background: #f0f0f1;
+	color: var(--hvh-text);
+}
+
+.hvh-modal__close:focus-visible {
+	outline: 2px solid var(--hvh-accent);
+	outline-offset: 2px;
+}
+
+.hvh-modal__title {
+	margin: 0;
+	padding: 0 1rem 0.5rem;
+	font-size: 1.3rem;
+	line-height: 1.3;
+}
+
+.hvh-modal__embed {
+	position: relative;
+	aspect-ratio: 16 / 9;
+	width: 100%;
+	background: #000;
+}
+
+.hvh-modal__embed iframe {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	border: 0;
+}
+
+.hvh-modal__desc {
+	margin: 0;
+	padding: 1rem;
+	line-height: 1.5;
+	color: var(--hvh-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.hvh-companion .hvh-card {
+		transition: none;
+	}
+}

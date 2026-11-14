@@ -1,0 +1,17 @@
+/**
+ * Companion settings screen — the masked API key field and its show/hide toggle.
+ */
+
+.hvh-key-field {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.hvh-key-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+/* Dashicon sizing is inherited from core's .wp-hide-pw button styles. */
