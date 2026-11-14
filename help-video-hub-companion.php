@@ -2,12 +2,13 @@
 /**
  * Plugin Name:       Help Videos
  * Description:       Shows your training videos right inside your WordPress dashboard and keeps them up to date automatically.
- * Version:           0.4.3
+ * Version:           0.4.4
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Patrick Boehner
  * License:           GPL-2.0-or-later
  * Text Domain:       help-video-hub-companion
+ * Update URI:        false
  *
  * @package HelpVideoHubCompanion
  */
@@ -17,13 +18,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HVH_COMPANION_VERSION', '0.4.3' );
+define( 'HVH_COMPANION_VERSION', '0.4.4' );
 define( 'HVH_COMPANION_PATH', plugin_dir_path( __FILE__ ) );
 define( 'HVH_COMPANION_URL', plugin_dir_url( __FILE__ ) );
 
 require_once HVH_COMPANION_PATH . 'includes/connection.php';
 require_once HVH_COMPANION_PATH . 'includes/settings.php';
 require_once HVH_COMPANION_PATH . 'includes/videos-page.php';
+require_once HVH_COMPANION_PATH . 'includes/updater.php';
 
 /**
  * Load the plugin's text domain for private (non-wordpress.org) translations.
