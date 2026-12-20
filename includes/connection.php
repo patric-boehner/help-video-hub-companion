@@ -361,7 +361,7 @@ function hvh_companion_status_explainer( $code, $response = null ) {
 
 	switch ( $code ) {
 		case 401:
-			return __( 'The hub didn’t accept this site’s API key. Enter the current key on the settings page.', 'help-video-hub-companion' );
+			return __( 'The hub didn’t accept this site’s API key. It may have been regenerated on the hub.', 'help-video-hub-companion' );
 		case 403:
 			return __( 'The hub doesn’t recognize this site’s address for this key. Ask whoever manages the hub to add this site, or check that you’re using the right key.', 'help-video-hub-companion' );
 		case 407:
@@ -511,47 +511,60 @@ function hvh_companion_get_videos() {
 }
 
 /**
- * Test the hub connection by calling the status endpoint.
+ * Check the connection against the hub's status endpoint, and remember the
+ * result so the settings page can always say whether this site is connected
+ * without a request of its own (see hvh_companion_last_check()).
  *
- * @return array{ok:bool, message:string, client:string, key_hint:string, video_count:int}
+ * A rejected key also sets the "invalid key" flag, and a success clears it. A
+ * 401 that is really a password prompt in front of the hub is left alone: that
+ * request never reached the key check, so it says nothing about the key.
+ *
+ * @param int $timeout Seconds to wait for the hub.
+ * @return array{ok:bool, message:string, client?:string, key_hint?:string, video_count?:int}
  */
-function hvh_companion_test_connection() {
-	$response = hvh_companion_request( 'status' );
+function hvh_companion_test_connection( $timeout = 15 ) {
+	$response = hvh_companion_request( 'status', $timeout );
+	$code     = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
 
-	if ( is_wp_error( $response ) ) {
-		return array(
-			'ok'      => false,
-			'message' => $response->get_error_message(),
+	if ( 200 === $code ) {
+		$data   = json_decode( wp_remote_retrieve_body( $response ), true );
+		$result = array(
+			'ok'          => true,
+			'message'     => '',
+			'client'      => isset( $data['client'] ) ? (string) $data['client'] : '',
+			'key_hint'    => isset( $data['key_hint'] ) ? (string) $data['key_hint'] : '',
+			'video_count' => isset( $data['video_count'] ) ? (int) $data['video_count'] : 0,
 		);
+		delete_option( 'hvh_companion_key_invalid' );
+	} else {
+		$result = array(
+			'ok'      => false,
+			'message' => is_wp_error( $response ) ? $response->get_error_message() : hvh_companion_status_explainer( $code, $response ),
+		);
+		if ( 401 === $code && ! hvh_companion_is_auth_challenge( $response ) ) {
+			update_option( 'hvh_companion_key_invalid', 1, false );
+		}
 	}
 
-	$code = (int) wp_remote_retrieve_response_code( $response );
-	if ( 200 !== $code ) {
-		return array(
-			'ok'      => false,
-			'message' => hvh_companion_status_explainer( $code, $response ),
-		);
-	}
+	update_option( 'hvh_companion_last_check', $result + array( 'checked' => time() ), false );
 
-	$data = json_decode( wp_remote_retrieve_body( $response ), true );
-
-	return array(
-		'ok'          => true,
-		'message'     => '',
-		'client'      => isset( $data['client'] ) ? (string) $data['client'] : '',
-		'key_hint'    => isset( $data['key_hint'] ) ? (string) $data['key_hint'] : '',
-		'video_count' => isset( $data['video_count'] ) ? (int) $data['video_count'] : 0,
-	);
+	return $result;
 }
 
 /**
- * Probe the hub's status endpoint and flag whether this site's key is rejected,
- * so the admin can be prompted to update it after a key rotation on the hub.
+ * The most recent connection check, or null when there hasn't been one for the
+ * current key.
  *
- * Only a definite answer flips the flag: a 401 sets it, a 200 clears it. A
- * transport error or 5xx (hub temporarily down) leaves the current state alone,
- * as does a 401 that is really a password prompt in front of the hub — that
- * request never reached the key check, so it says nothing about the key.
+ * @return array{ok:bool, message:string, checked:int, client?:string, video_count?:int}|null
+ */
+function hvh_companion_last_check() {
+	$check = get_option( 'hvh_companion_last_check' );
+	return is_array( $check ) && isset( $check['ok'], $check['checked'] ) ? $check : null;
+}
+
+/**
+ * Check in with the hub every hour, so a key rotated on the hub is noticed and
+ * the settings page's connection status stays current.
  *
  * Runs on the hourly WP-Cron event (see the plugin bootstrap) rather than on the
  * blocking admin_init path. A shorter timeout than the interactive request keeps
@@ -563,25 +576,16 @@ function hvh_companion_refresh_key_status() {
 		return;
 	}
 
-	$response = hvh_companion_request( 'status', 8 );
-	if ( is_wp_error( $response ) ) {
-		return;
-	}
-
-	$code = (int) wp_remote_retrieve_response_code( $response );
-	if ( 401 === $code && ! hvh_companion_is_auth_challenge( $response ) ) {
-		update_option( 'hvh_companion_key_invalid', 1, false );
-	} elseif ( 200 === $code ) {
-		delete_option( 'hvh_companion_key_invalid' );
-	}
+	hvh_companion_test_connection( 8 );
 }
 add_action( 'hvh_companion_refresh_key_status', 'hvh_companion_refresh_key_status' );
 
 /**
  * Prompt to enter a new key when the hub has rejected the current one.
  *
- * Shown only on the companion's own screens (its Help Videos page and Settings)
- * — a persistent, non-dismissible error doesn't belong site-wide.
+ * Shown only on the companion's Help Videos page — a persistent,
+ * non-dismissible error doesn't belong site-wide, and the settings page already
+ * shows the same thing as the connection status under the key.
  */
 function hvh_companion_key_invalid_notice() {
 	if ( ! current_user_can( 'manage_options' ) || ! get_option( 'hvh_companion_key_invalid' ) ) {
@@ -589,8 +593,7 @@ function hvh_companion_key_invalid_notice() {
 	}
 
 	$screen = get_current_screen();
-	$ours   = array( 'toplevel_page_hvh-companion-videos', 'settings_page_hvh-companion' );
-	if ( ! $screen || ! in_array( $screen->id, $ours, true ) ) {
+	if ( ! $screen || 'toplevel_page_hvh-companion-videos' !== $screen->id ) {
 		return;
 	}
 
@@ -604,13 +607,15 @@ function hvh_companion_key_invalid_notice() {
 add_action( 'admin_notices', 'hvh_companion_key_invalid_notice' );
 
 /**
- * When the key or the hub's username/password changes, clear the "invalid" flag
- * and the cached video list so the next load fetches fresh with the new
+ * When the key or the hub's username/password changes, clear the "invalid" flag,
+ * the last connection check (it was for the old credentials) and the cached
+ * video list so the next load fetches fresh with the new
  * credentials — including the failure backoff, so a fix takes effect at once
  * instead of after a five-minute wait.
  */
 function hvh_companion_key_changed() {
 	delete_option( 'hvh_companion_key_invalid' );
+	delete_option( 'hvh_companion_last_check' );
 	delete_transient( 'hvh_companion_videos' );
 	delete_transient( 'hvh_companion_videos_fail' );
 }

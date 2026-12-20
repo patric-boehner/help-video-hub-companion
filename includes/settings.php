@@ -1,6 +1,7 @@
 <?php
 /**
- * Settings page for the companion: hub URL + API key.
+ * Settings page for the companion: the site's API key (the hub address is
+ * built in; see hvh_companion_hub_url()).
  *
  * Uses the Settings API, which handles the nonce and option saving for us. The
  * page itself is gated to manage_options.
@@ -56,13 +57,15 @@ function hvh_companion_settings_maybe_refresh() {
 }
 
 /**
- * Ask the hub whether it sits behind a password prompt, so the username and
- * password fields can appear on their own.
+ * Check the connection when the admin wants to know: right after saving, on
+ * "Test connection", or when there's no earlier result to show (a new key).
+ * Otherwise the page shows the last check, which the hourly check-in keeps
+ * current, so opening it doesn't wait on the hub.
  *
- * The check runs on every save, because that's the moment the admin is waiting
- * to find out. At other times it runs at most once every few minutes, so simply
- * opening the settings page doesn't cost a network round trip. The flag itself
- * is updated inside hvh_companion_request().
+ * The same request also tells us whether the hub sits behind a password prompt,
+ * so the username and password fields can appear on their own (the flag is
+ * updated inside hvh_companion_request()). Simply opening the page checks for
+ * that at most once every few minutes, so it doesn't cost a round trip each time.
  */
 function hvh_companion_settings_probe_hub_auth() {
 	if ( ! current_user_can( 'manage_options' ) ) {
@@ -74,10 +77,20 @@ function hvh_companion_settings_probe_hub_auth() {
 
 	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only flag, set by options.php after its own nonce check.
 	$just_saved = isset( $_GET['settings-updated'] );
-	if ( ! $just_saved && get_transient( 'hvh_companion_auth_probed' ) ) {
+	$test_asked = isset( $_GET['hvh_test'], $_GET['_wpnonce'] )
+		&& wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'hvh_companion_test' );
+
+	$unchecked = null === hvh_companion_last_check();
+
+	if ( ( $just_saved || $test_asked || $unchecked ) && '' !== hvh_companion_get_api_key() ) {
+		set_transient( 'hvh_companion_auth_probed', 1, 5 * MINUTE_IN_SECONDS );
+		hvh_companion_test_connection( 8 );
 		return;
 	}
 
+	if ( get_transient( 'hvh_companion_auth_probed' ) ) {
+		return;
+	}
 	set_transient( 'hvh_companion_auth_probed', 1, 5 * MINUTE_IN_SECONDS );
 
 	// A short timeout: an admin is watching this page load.
@@ -85,23 +98,27 @@ function hvh_companion_settings_probe_hub_auth() {
 }
 
 /**
- * Enqueue the settings screen's key show/hide assets (this screen only).
+ * Drop the "refreshed" flag from the address bar once its notice has shown,
+ * so a reload doesn't announce it again.
+ *
+ * @param string[] $args Query args core removes from admin URLs.
+ * @return string[]
+ */
+function hvh_companion_removable_query_args( $args ) {
+	$args[] = 'hvh_refreshed';
+	return $args;
+}
+add_filter( 'removable_query_args', 'hvh_companion_removable_query_args' );
+
+/**
+ * Enqueue the settings screen's stylesheet (the connection status line).
  */
 function hvh_companion_settings_assets() {
 	wp_enqueue_style( 'hvh-companion-settings', HVH_COMPANION_URL . 'assets/companion-settings.css', array(), HVH_COMPANION_VERSION );
-	wp_enqueue_script( 'hvh-companion-settings', HVH_COMPANION_URL . 'assets/companion-settings.js', array(), HVH_COMPANION_VERSION, true );
-	wp_localize_script(
-		'hvh-companion-settings',
-		'hvhCompanionSettings',
-		array(
-			'showKey' => __( 'Show key', 'help-video-hub-companion' ),
-			'hideKey' => __( 'Hide key', 'help-video-hub-companion' ),
-		)
-	);
 }
 
 /**
- * Register settings, the section, and the two fields.
+ * Register settings, the section, and its fields.
  */
 function hvh_companion_register_settings() {
 	register_setting(
@@ -136,20 +153,9 @@ function hvh_companion_register_settings() {
 		)
 	);
 
-	add_settings_section(
-		'hvh_companion_connection',
-		__( 'Connection', 'help-video-hub-companion' ),
-		'hvh_companion_connection_intro',
-		'hvh-companion'
-	);
+	// One field, so no section heading or intro: the page title says enough.
+	add_settings_section( 'hvh_companion_connection', '', '', 'hvh-companion' );
 
-	add_settings_field(
-		'hvh_companion_hub',
-		__( 'Hub', 'help-video-hub-companion' ),
-		'hvh_companion_field_hub',
-		'hvh-companion',
-		'hvh_companion_connection'
-	);
 	add_settings_field(
 		'hvh_companion_api_key',
 		__( 'API Key', 'help-video-hub-companion' ),
@@ -282,8 +288,8 @@ add_action( 'add_option_hvh_companion_basic_auth_user', 'hvh_companion_basic_aut
 add_action( 'update_option_hvh_companion_basic_auth_user', 'hvh_companion_basic_auth_user_changed' );
 
 /**
- * One-time migration: turn OFF autoload for the hub URL and API key on existing
- * installs, so these rarely-read options no longer load on every request.
+ * One-time migration: turn OFF autoload for the API key on existing installs,
+ * so this rarely-read option no longer loads on every request.
  *
  * register_setting() only sets autoload at option creation, so this fixes sites
  * created before autoload was disabled. Gated behind a flag so it runs once.
@@ -309,40 +315,28 @@ function hvh_companion_maybe_migrate_autoload() {
 add_action( 'admin_init', 'hvh_companion_maybe_migrate_autoload' );
 
 /**
- * Intro copy for the connection section.
+ * Without a hub address nothing can connect, so say how to set one. Only seen
+ * in development: release builds carry HVH_COMPANION_DEFAULT_HUB_URL.
  */
-function hvh_companion_connection_intro() {
-	echo '<p>' . esc_html__( 'Enter the API key issued for this site.', 'help-video-hub-companion' ) . '</p>';
-}
-
-/**
- * Show which hub this site pulls from (read-only: it's built in, or set in
- * wp-config.php), or how to set one when there's none.
- */
-function hvh_companion_field_hub() {
-	$url  = hvh_companion_hub_url();
-	$host = '' !== $url ? (string) wp_parse_url( $url, PHP_URL_HOST ) : '';
-
-	if ( '' === $host ) {
-		echo '<p>' . esc_html__( 'No hub address is set.', 'help-video-hub-companion' ) . '</p>';
-		printf(
-			'<p class="description">%1$s <code>%2$s</code></p>',
-			esc_html__( 'Add this to wp-config.php:', 'help-video-hub-companion' ),
-			esc_html( "define( 'HVH_COMPANION_HUB_URL', 'https://…' );" )
-		);
+function hvh_companion_maybe_show_no_hub_notice() {
+	if ( '' !== hvh_companion_hub_url() ) {
 		return;
 	}
-
-	echo '<code>' . esc_html( $host ) . '</code>';
+	printf(
+		'<div class="notice notice-error"><p>%1$s <code>%2$s</code></p></div>',
+		esc_html__( 'No hub address is set. Add this to wp-config.php:', 'help-video-hub-companion' ),
+		esc_html( "define( 'HVH_COMPANION_HUB_URL', 'https://…' );" )
+	);
 }
 
 /**
- * Render the API Key field.
+ * Render the API Key field, with the connection check's result under it.
  *
- * The stored key is NEVER echoed back into the page: when a key exists the field
- * renders empty with a masked placeholder, and leaving it blank on save keeps the
- * current key (see hvh_companion_sanitize_api_key). The fingerprint and Test
- * button below let an admin verify the stored key without revealing it.
+ * The stored key is NEVER echoed back into the page: the field renders empty
+ * with only the key's last four characters as a placeholder, and leaving it
+ * blank on save keeps the current key (see hvh_companion_sanitize_api_key).
+ * A plain text field, so a pasted key can be checked by eye and browsers don't
+ * offer to save it as a password.
  */
 function hvh_companion_field_api_key() {
 	if ( hvh_companion_api_key_is_constant() ) {
@@ -350,22 +344,63 @@ function hvh_companion_field_api_key() {
 		<input type="text" class="regular-text code" value="<?php esc_attr_e( 'Set in wp-config.php', 'help-video-hub-companion' ); ?>" disabled />
 		<p class="description"><?php esc_html_e( 'The key is defined in wp-config.php (the HVH_COMPANION_API_KEY constant). Remove it there to set the key here instead.', 'help-video-hub-companion' ); ?></p>
 		<?php
+		hvh_companion_render_connection_status();
 		return;
 	}
 
-	$has_key     = '' !== (string) get_option( 'hvh_companion_api_key', '' );
-	$placeholder = $has_key ? '••••••••' : '';
-	$hint        = $has_key
-		? __( 'A key is stored for this site. Leave blank to keep it, or paste a new key to replace it.', 'help-video-hub-companion' )
-		: __( 'The key generated for this site.', 'help-video-hub-companion' );
+	// The placeholder shows the stored key's ending, so the hint needn't repeat it.
+	$stored = (string) get_option( 'hvh_companion_api_key', '' );
+	$ending = '' !== $stored ? substr( $stored, -4 ) : '';
+	$hint   = '' !== $ending
+		? __( 'Paste a new key to replace it.', 'help-video-hub-companion' )
+		: __( 'Paste the key generated for this site in the hub.', 'help-video-hub-companion' );
 	?>
-	<span class="hvh-key-field">
-		<input type="password" name="hvh_companion_api_key" id="hvh_companion_api_key" class="regular-text code" value="" placeholder="<?php echo esc_attr( $placeholder ); ?>" autocomplete="off" spellcheck="false" aria-describedby="hvh_companion_api_key_hint" data-hvh-key />
-		<button type="button" class="button hvh-key-toggle wp-hide-pw hide-if-no-js" data-hvh-key-toggle aria-pressed="false" aria-label="<?php esc_attr_e( 'Show key', 'help-video-hub-companion' ); ?>">
-			<span class="dashicons dashicons-visibility" aria-hidden="true"></span>
-		</button>
-	</span>
+	<input type="text" name="hvh_companion_api_key" id="hvh_companion_api_key" class="regular-text code" value="" placeholder="<?php echo esc_attr( '' !== $ending ? '••••••••' . $ending : '' ); ?>" autocomplete="off" spellcheck="false" aria-describedby="hvh_companion_api_key_hint" />
 	<p class="description" id="hvh_companion_api_key_hint"><?php echo esc_html( $hint ); ?></p>
+	<?php
+	hvh_companion_render_connection_status();
+}
+
+/**
+ * Under the key field, always: whether the hub accepted the key at the last
+ * check, when that was, and the two connection actions (check again, and pull
+ * the latest videos now rather than within the hour).
+ */
+function hvh_companion_render_connection_status() {
+	$result = '' !== hvh_companion_get_api_key() ? hvh_companion_last_check() : null;
+	if ( null === $result ) {
+		return;
+	}
+
+	if ( $result['ok'] ) {
+		$icon    = hvh_companion_admin_icon( 'published', 'yes-alt', 'hvh-connection__icon' );
+		$message = sprintf(
+			/* translators: 1: client name, 2: number of videos. */
+			_n( 'Connected as “%1$s” · %2$s video', 'Connected as “%1$s” · %2$s videos', $result['video_count'], 'help-video-hub-companion' ),
+			$result['client'],
+			number_format_i18n( $result['video_count'] )
+		);
+	} else {
+		$icon    = hvh_companion_admin_icon( 'caution', 'warning', 'hvh-connection__icon' );
+		$message = $result['message'];
+	}
+
+	/* translators: %s: how long ago, e.g. "5 mins". */
+	$checked = sprintf( __( 'Checked %s ago', 'help-video-hub-companion' ), human_time_diff( $result['checked'] ) );
+	$test    = wp_nonce_url( add_query_arg( array( 'page' => 'hvh-companion', 'hvh_test' => '1' ), admin_url( 'options-general.php' ) ), 'hvh_companion_test' );
+	$refresh = wp_nonce_url( add_query_arg( array( 'page' => 'hvh-companion', 'hvh_refresh' => '1' ), admin_url( 'options-general.php' ) ), 'hvh_companion_refresh' );
+	?>
+	<p class="hvh-connection hvh-connection--<?php echo $result['ok'] ? 'ok' : 'error'; ?>">
+		<?php echo $icon; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- core SVG from wp_get_icon(), or a span escaped in hvh_companion_admin_icon(). ?>
+		<span>
+			<?php echo esc_html( $message ); ?>
+			<span class="hvh-connection__meta">
+				&middot; <?php echo esc_html( $checked ); ?> &middot;
+				<a href="<?php echo esc_url( $test ); ?>"><?php esc_html_e( 'Test connection', 'help-video-hub-companion' ); ?></a> &middot;
+				<a href="<?php echo esc_url( $refresh ); ?>"><?php esc_html_e( 'Refresh videos', 'help-video-hub-companion' ); ?></a>
+			</span>
+		</span>
+	</p>
 	<?php
 }
 
@@ -378,7 +413,7 @@ function hvh_companion_field_basic_auth_user() {
 		'<input type="text" name="hvh_companion_basic_auth_user" id="hvh_companion_basic_auth_user" class="regular-text" value="%s" autocomplete="off" spellcheck="false" aria-describedby="hvh_companion_basic_auth_user_hint" />',
 		esc_attr( $value )
 	);
-	echo '<p class="description" id="hvh_companion_basic_auth_user_hint">' . esc_html__( 'The username you would type if you opened that address in a browser. This is not your WordPress login.', 'help-video-hub-companion' ) . '</p>';
+	echo '<p class="description" id="hvh_companion_basic_auth_user_hint">' . esc_html__( 'The username you would type if you opened the hub in a browser. This is not your WordPress login.', 'help-video-hub-companion' ) . '</p>';
 }
 
 /**
@@ -401,7 +436,7 @@ function hvh_companion_field_basic_auth_pass() {
 }
 
 /**
- * Tell the admin the address is password protected, once, when we've seen the
+ * Tell the admin the hub is password protected, once, when we've seen the
  * prompt but no username has been entered yet.
  *
  * Once credentials are saved the notice goes away: the fields stay on screen,
@@ -426,7 +461,7 @@ function hvh_companion_maybe_show_basic_auth_notice() {
 
 	printf(
 		'<div class="notice notice-warning"><p>%s</p></div>',
-		esc_html__( 'That address is password protected. Enter the username and password for it below, then save.', 'help-video-hub-companion' )
+		esc_html__( 'The hub is password protected. Enter the username and password for it below, then save.', 'help-video-hub-companion' )
 	);
 }
 
@@ -438,16 +473,20 @@ function hvh_companion_render_settings_page() {
 		return;
 	}
 
-	$api_key = hvh_companion_get_api_key();
 	?>
 	<div class="wrap">
 		<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
 
-		<?php hvh_companion_maybe_show_test_result(); ?>
+		<?php hvh_companion_maybe_show_no_hub_notice(); ?>
 
 		<?php hvh_companion_maybe_show_basic_auth_notice(); ?>
 
-		<?php if ( isset( $_GET['hvh_refreshed'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only flag after our own redirect. ?>
+		<?php
+		// Saving returns to the page's own URL, which may still carry the flag
+		// from an earlier refresh: don't repeat that notice after a save.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only flags after redirects.
+		if ( isset( $_GET['hvh_refreshed'] ) && ! isset( $_GET['settings-updated'] ) ) :
+			?>
 			<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Video list refreshed from the hub.', 'help-video-hub-companion' ); ?></p></div>
 		<?php endif; ?>
 
@@ -458,69 +497,6 @@ function hvh_companion_render_settings_page() {
 			submit_button();
 			?>
 		</form>
-
-		<?php if ( '' !== $api_key ) : ?>
-			<h2><?php esc_html_e( 'Connection', 'help-video-hub-companion' ); ?></h2>
-			<p>
-				<?php
-				printf(
-					/* translators: %s: last four characters of the stored key. */
-					esc_html__( 'This site holds a key ending in %s.', 'help-video-hub-companion' ),
-					'<code>&bull;&bull;&bull;&bull;' . esc_html( substr( $api_key, -4 ) ) . '</code>'
-				);
-				?>
-				<?php esc_html_e( 'Confirm that matches the fingerprint shown for this site.', 'help-video-hub-companion' ); ?>
-			</p>
-			<p>
-				<a class="button button-secondary" href="<?php echo esc_url( wp_nonce_url( add_query_arg( array( 'page' => 'hvh-companion', 'hvh_test' => '1' ), admin_url( 'options-general.php' ) ), 'hvh_companion_test' ) ); ?>">
-					<?php esc_html_e( 'Test connection', 'help-video-hub-companion' ); ?>
-				</a>
-				<a class="button" href="<?php echo esc_url( wp_nonce_url( add_query_arg( array( 'page' => 'hvh-companion', 'hvh_refresh' => '1' ), admin_url( 'options-general.php' ) ), 'hvh_companion_refresh' ) ); ?>">
-					<?php esc_html_e( 'Refresh videos', 'help-video-hub-companion' ); ?>
-				</a>
-			</p>
-			<p class="description"><?php esc_html_e( 'The video list is cached for up to an hour. Refresh to pull the latest from the hub now.', 'help-video-hub-companion' ); ?></p>
-		<?php endif; ?>
 	</div>
 	<?php
-}
-
-/**
- * Run and report a connection test when requested from the settings page.
- *
- * Gated by a nonce and capability; calls the hub's status endpoint so the admin
- * gets a live "Connected as <client>" confirmation without exposing the key.
- */
-function hvh_companion_maybe_show_test_result() {
-	if ( ! isset( $_GET['hvh_test'] ) ) {
-		return;
-	}
-	if ( ! current_user_can( 'manage_options' ) ) {
-		return;
-	}
-	if ( ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'hvh_companion_test' ) ) {
-		return;
-	}
-
-	$test = hvh_companion_test_connection();
-
-	if ( $test['ok'] ) {
-		printf(
-			'<div class="notice notice-success"><p>%s</p></div>',
-			esc_html(
-				sprintf(
-					/* translators: 1: client name, 2: number of videos, 3: key fingerprint. */
-					__( 'Connected as “%1$s” — %2$d video(s) assigned in your catalog. Key ending in ••••%3$s.', 'help-video-hub-companion' ),
-					$test['client'],
-					$test['video_count'],
-					$test['key_hint']
-				)
-			)
-		);
-	} else {
-		printf(
-			'<div class="notice notice-error"><p>%s</p></div>',
-			esc_html( $test['message'] )
-		);
-	}
 }

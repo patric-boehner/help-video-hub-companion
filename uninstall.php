@@ -17,6 +17,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 delete_option( 'hvh_companion_api_key' );
 delete_option( 'hvh_companion_videos_backup' );
 delete_option( 'hvh_companion_key_invalid' );
+delete_option( 'hvh_companion_last_check' );
 delete_option( 'hvh_companion_autoload_migrated' );
 delete_option( 'hvh_companion_basic_auth_user' );
 delete_option( 'hvh_companion_basic_auth_pass' );

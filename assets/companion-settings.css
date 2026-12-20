@@ -1,17 +1,29 @@
 /**
- * Companion settings screen — the masked API key field and its show/hide toggle.
+ * Companion settings screen: the connection status under the key field.
  */
 
-.hvh-key-field {
-	display: inline-flex;
-	align-items: center;
+.hvh-connection {
+	display: flex;
+	align-items: flex-start;
 	gap: 6px;
+	margin: 8px 0 0;
 }
 
-.hvh-key-toggle {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
+/* The words carry the meaning; the icon colour backs them up. */
+.hvh-connection__icon {
+	flex: 0 0 auto;
+	fill: currentColor;
 }
 
-/* Dashicon sizing is inherited from core's .wp-hide-pw button styles. */
+.hvh-connection--ok .hvh-connection__icon {
+	color: #00a32a; /* wp-admin's success green. */
+}
+
+.hvh-connection--error .hvh-connection__icon {
+	color: #d63638; /* wp-admin's error red. */
+}
+
+/* When it was checked: secondary to the status itself (core's description grey). */
+.hvh-connection__meta {
+	color: #646970;
+}
