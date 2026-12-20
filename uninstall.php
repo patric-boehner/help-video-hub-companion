@@ -14,7 +14,6 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 }
 
 // Options the plugin creates.
-delete_option( 'hvh_hub_url' );
 delete_option( 'hvh_companion_api_key' );
 delete_option( 'hvh_companion_videos_backup' );
 delete_option( 'hvh_companion_key_invalid' );

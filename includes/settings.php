@@ -57,7 +57,7 @@ function hvh_companion_settings_maybe_refresh() {
 
 /**
  * Ask the hub whether it sits behind a password prompt, so the username and
- * password fields can appear on their own once the address is saved.
+ * password fields can appear on their own.
  *
  * The check runs on every save, because that's the moment the admin is waiting
  * to find out. At other times it runs at most once every few minutes, so simply
@@ -68,7 +68,7 @@ function hvh_companion_settings_probe_hub_auth() {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
-	if ( '' === (string) get_option( 'hvh_hub_url', '' ) ) {
+	if ( '' === hvh_companion_hub_url() ) {
 		return;
 	}
 
@@ -104,16 +104,6 @@ function hvh_companion_settings_assets() {
  * Register settings, the section, and the two fields.
  */
 function hvh_companion_register_settings() {
-	register_setting(
-		'hvh_companion_settings',
-		'hvh_hub_url',
-		array(
-			'type'              => 'string',
-			'sanitize_callback' => 'hvh_companion_sanitize_hub_url',
-			'default'           => '',
-			'autoload'          => false,
-		)
-	);
 	register_setting(
 		'hvh_companion_settings',
 		'hvh_companion_api_key',
@@ -154,12 +144,11 @@ function hvh_companion_register_settings() {
 	);
 
 	add_settings_field(
-		'hvh_hub_url',
-		__( 'Source URL', 'help-video-hub-companion' ),
-		'hvh_companion_field_hub_url',
+		'hvh_companion_hub',
+		__( 'Hub', 'help-video-hub-companion' ),
+		'hvh_companion_field_hub',
 		'hvh-companion',
-		'hvh_companion_connection',
-		array( 'label_for' => 'hvh_hub_url' )
+		'hvh_companion_connection'
 	);
 	add_settings_field(
 		'hvh_companion_api_key',
@@ -203,36 +192,6 @@ function hvh_companion_register_basic_auth_fields() {
 	);
 }
 add_action( 'admin_init', 'hvh_companion_register_settings' );
-
-/**
- * Sanitize the hub URL and require HTTPS (except on local environments).
- *
- * A hub URL sent over http:// would carry the API key in the clear, so a non-
- * HTTPS scheme is rejected: the previously stored value is kept and an admin
- * notice explains why. An empty (unconfigured) value passes through.
- *
- * @param string $new Submitted hub URL.
- * @return string Sanitized URL to store.
- */
-function hvh_companion_sanitize_hub_url( $new ) {
-	$url = esc_url_raw( trim( (string) $new ) );
-
-	if ( '' === $url ) {
-		return '';
-	}
-
-	$scheme = strtolower( (string) wp_parse_url( $url, PHP_URL_SCHEME ) );
-	if ( 'https' !== $scheme && 'local' !== wp_get_environment_type() ) {
-		add_settings_error(
-			'hvh_hub_url',
-			'hvh_hub_url_https',
-			__( 'The hub URL must use https:// so the API key is never sent in the clear. Your previous URL was kept.', 'help-video-hub-companion' )
-		);
-		return (string) get_option( 'hvh_hub_url', '' );
-	}
-
-	return $url;
-}
 
 /**
  * Sanitize the submitted API key.
@@ -334,7 +293,7 @@ function hvh_companion_maybe_migrate_autoload() {
 		return;
 	}
 
-	foreach ( array( 'hvh_hub_url', 'hvh_companion_api_key' ) as $name ) {
+	foreach ( array( 'hvh_companion_api_key' ) as $name ) {
 		if ( function_exists( 'wp_set_option_autoload' ) ) {
 			wp_set_option_autoload( $name, false );
 		} else {
@@ -353,19 +312,28 @@ add_action( 'admin_init', 'hvh_companion_maybe_migrate_autoload' );
  * Intro copy for the connection section.
  */
 function hvh_companion_connection_intro() {
-	echo '<p>' . esc_html__( 'Enter the address and API key issued for this site.', 'help-video-hub-companion' ) . '</p>';
+	echo '<p>' . esc_html__( 'Enter the API key issued for this site.', 'help-video-hub-companion' ) . '</p>';
 }
 
 /**
- * Render the Hub URL field.
+ * Show which hub this site pulls from (read-only: it's built in, or set in
+ * wp-config.php), or how to set one when there's none.
  */
-function hvh_companion_field_hub_url() {
-	$value = get_option( 'hvh_hub_url', '' );
-	printf(
-		'<input type="url" name="hvh_hub_url" id="hvh_hub_url" class="regular-text code" value="%s" placeholder="https://videos.example.com" aria-describedby="hvh_hub_url_hint" />',
-		esc_url( $value )
-	);
-	echo '<p class="description" id="hvh_hub_url_hint">' . esc_html__( 'The address provided to you.', 'help-video-hub-companion' ) . '</p>';
+function hvh_companion_field_hub() {
+	$url  = hvh_companion_hub_url();
+	$host = '' !== $url ? (string) wp_parse_url( $url, PHP_URL_HOST ) : '';
+
+	if ( '' === $host ) {
+		echo '<p>' . esc_html__( 'No hub address is set.', 'help-video-hub-companion' ) . '</p>';
+		printf(
+			'<p class="description">%1$s <code>%2$s</code></p>',
+			esc_html__( 'Add this to wp-config.php:', 'help-video-hub-companion' ),
+			esc_html( "define( 'HVH_COMPANION_HUB_URL', 'https://…' );" )
+		);
+		return;
+	}
+
+	echo '<code>' . esc_html( $host ) . '</code>';
 }
 
 /**

@@ -24,6 +24,23 @@ function hvh_companion_get_api_key() {
 }
 
 /**
+ * The hub this site pulls from: the HVH_COMPANION_HUB_URL constant from
+ * wp-config.php when set, else the built-in HVH_COMPANION_DEFAULT_HUB_URL.
+ *
+ * Kept in code rather than a setting: there is one hub, so a site only needs
+ * its key, and the key can't be redirected to another server from wp-admin.
+ *
+ * @return string Hub base URL without a trailing slash, or '' when none is set.
+ */
+function hvh_companion_hub_url() {
+	$url = defined( 'HVH_COMPANION_HUB_URL' ) && '' !== (string) HVH_COMPANION_HUB_URL
+		? (string) HVH_COMPANION_HUB_URL
+		: (string) HVH_COMPANION_DEFAULT_HUB_URL;
+
+	return untrailingslashit( esc_url_raw( trim( $url ) ) );
+}
+
+/**
  * Whether the API key is pinned by the wp-config.php constant, in which case the
  * settings field is shown read-only.
  *
@@ -169,7 +186,7 @@ function hvh_companion_hub_needs_basic_auth() {
  * Record whether the hub is behind a password prompt, based on a real response.
  *
  * Called on every hub request so the settings page can reveal the credential
- * fields on its own, the way an admin expects after saving the address.
+ * fields on its own, without the admin having to know the hub is protected.
  *
  * A success only clears the flag when no credentials are stored: if we're
  * sending a username and password and the hub answers, the prompt is obviously
@@ -199,8 +216,9 @@ function hvh_companion_note_auth_challenge( $response ) {
  * Make an authenticated GET to a hub endpoint.
  *
  * Sends the client key and this site's URL (so the hub can record which
- * domains use the key). SSL verification is relaxed only on local
- * environments, where dev hubs commonly use self-signed certs.
+ * domains use the key). The hub must be https:// (the key travels in a
+ * header), and SSL verification is relaxed, only on local environments, where
+ * dev hubs commonly use plain http or self-signed certs.
  *
  * When credentials for a password-protected hub are stored, they ride along as
  * an Authorization header. Building them in here — rather than exposing a
@@ -211,16 +229,24 @@ function hvh_companion_note_auth_challenge( $response ) {
  * @return array|WP_Error wp_remote_get result, or WP_Error if unconfigured/blocked.
  */
 function hvh_companion_request( $path, $timeout = 15 ) {
-	$hub_url = get_option( 'hvh_hub_url', '' );
+	$hub_url = hvh_companion_hub_url();
 	$api_key = hvh_companion_get_api_key();
 
-	if ( empty( $hub_url ) || empty( $api_key ) ) {
-		return new WP_Error( 'hvh_not_configured', __( 'Add your hub URL and API key on the settings page first.', 'help-video-hub-companion' ) );
+	if ( '' === $hub_url ) {
+		return new WP_Error( 'hvh_no_hub', __( 'No hub address is set for this plugin. Add HVH_COMPANION_HUB_URL to wp-config.php.', 'help-video-hub-companion' ) );
+	}
+	if ( '' === $api_key ) {
+		return new WP_Error( 'hvh_not_configured', __( 'Add your API key on the settings page first.', 'help-video-hub-companion' ) );
 	}
 
 	$endpoint = trailingslashit( $hub_url ) . 'wp-json/hvh/v1/' . ltrim( $path, '/' );
 
 	$is_local = ( 'local' === wp_get_environment_type() );
+
+	// The key rides in a request header, so never send it over plain http.
+	if ( ! $is_local && 'https' !== strtolower( (string) wp_parse_url( $hub_url, PHP_URL_SCHEME ) ) ) {
+		return new WP_Error( 'hvh_insecure_hub', __( 'The hub address must start with https:// so the API key is never sent in the clear.', 'help-video-hub-companion' ) );
+	}
 
 	// SSRF defense-in-depth: outside local, refuse hubs whose host is a literal
 	// private/reserved/loopback IP or localhost, so the key can't be pointed at
@@ -345,7 +371,7 @@ function hvh_companion_status_explainer( $code, $response = null ) {
 		default:
 			return sprintf(
 				/* translators: %d: HTTP status code returned by the hub. */
-				__( 'The hub gave an unexpected response (status %d). Check the address and API key on the settings page.', 'help-video-hub-companion' ),
+				__( 'The hub gave an unexpected response (status %d). Check the API key on the settings page.', 'help-video-hub-companion' ),
 				$code
 			);
 	}
@@ -374,7 +400,7 @@ function hvh_companion_videos_backup_result() {
 	return array(
 		'videos'  => array(),
 		'status'  => 'error',
-		'message' => __( 'Couldn’t reach the hub just now. Check the hub URL and API key on the settings page.', 'help-video-hub-companion' ),
+		'message' => __( 'Couldn’t reach the hub just now. Check the API key on the settings page.', 'help-video-hub-companion' ),
 	);
 }
 
@@ -468,7 +494,7 @@ function hvh_companion_get_videos() {
 			'status'  => 'error',
 			'message' => sprintf(
 				/* translators: %s: transport error detail. */
-				__( 'Couldn’t reach the hub (%s). Check the hub URL and API key on the settings page.', 'help-video-hub-companion' ),
+				__( 'Couldn’t reach the hub (%s). Check the API key on the settings page.', 'help-video-hub-companion' ),
 				$response->get_error_message()
 			),
 		);
@@ -532,7 +558,7 @@ function hvh_companion_test_connection() {
  * the cron worker from hanging if the hub is slow.
  */
 function hvh_companion_refresh_key_status() {
-	if ( '' === (string) get_option( 'hvh_hub_url', '' ) || '' === hvh_companion_get_api_key() ) {
+	if ( '' === hvh_companion_hub_url() || '' === hvh_companion_get_api_key() ) {
 		delete_option( 'hvh_companion_key_invalid' );
 		return;
 	}
