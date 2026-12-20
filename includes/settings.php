@@ -271,7 +271,15 @@ function hvh_companion_sanitize_basic_auth_pass( $new ) {
 		return (string) get_option( 'hvh_companion_basic_auth_pass', '' );
 	}
 
-	return hvh_companion_encrypt( (string) $new );
+	// why: the first time an option is saved WordPress runs this callback twice
+	// (update_option() hands off to add_option(), and both sanitize). Without
+	// this, a first-time password was encrypted twice and never worked.
+	$new = (string) $new;
+	if ( 0 === strpos( $new, HVH_COMPANION_CIPHER_PREFIX ) && false !== hvh_companion_decrypt( $new ) ) {
+		return $new;
+	}
+
+	return hvh_companion_encrypt( $new );
 }
 
 /**

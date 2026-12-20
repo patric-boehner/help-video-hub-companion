@@ -71,6 +71,7 @@ arbitrary page inside your dashboard.
 ## For developers
 
 - `hvh_companion_allowed_embed_hosts` filters the list of allowed video hosts.
+- `hvh_companion_allowed_thumbnail_hosts` filters the list of allowed thumbnail image hosts.
 - `hvh_companion_menu_position` moves the Help Videos menu item.
 - `hvh_companion_iframe_sandbox` adds a `sandbox` attribute to the player iframe.
 

@@ -290,6 +290,10 @@ function hvh_companion_request( $path, $timeout = 15 ) {
 		array(
 			'timeout'     => (int) $timeout,
 			'redirection' => 0,
+			// A video list is a few kilobytes. The cap keeps a misbehaving or
+			// compromised hub from filling this site's options table; a cut-off
+			// body fails to parse and is handled like any other failed fetch.
+			'limit_response_size' => 2 * MB_IN_BYTES,
 			'headers'     => $headers,
 			'sslverify'   => ! $is_local,
 		)
@@ -641,13 +645,10 @@ function hvh_companion_allowed_embed_hosts() {
 		'youtube.com',
 		'youtube-nocookie.com',
 		'youtu.be',
-		'ytimg.com', // YouTube video thumbnails (i.ytimg.com).
 		'vimeo.com',
 		'player.vimeo.com',
-		'vimeocdn.com', // Vimeo video thumbnails (i.vimeocdn.com).
 		'wordpress.tv',
 		'videopress.com',
-		'wp.com', // WordPress.tv thumbnails via the Photon CDN (i0.wp.com).
 		'iframe.mediadelivery.net', // Bunny Stream.
 	);
 
@@ -655,24 +656,69 @@ function hvh_companion_allowed_embed_hosts() {
 }
 
 /**
- * Is this embed URL safe to drop into an iframe?
+ * Host suffixes whose images the companion is willing to show as thumbnails.
  *
- * Matches the URL host against the allowlist, requiring an exact host or a
- * subdomain of an allowed registrable domain (so "loom.com.evil.test" fails).
+ * Kept apart from the iframe list: an image CDN is fine to load a picture from,
+ * but has no business being framed inside the client admin.
+ *
+ * @return string[]
+ */
+function hvh_companion_allowed_thumbnail_hosts() {
+	$hosts = array(
+		'loom.com', // cdn.loom.com.
+		'ytimg.com', // YouTube (i.ytimg.com).
+		'vimeocdn.com', // Vimeo (i.vimeocdn.com).
+		'videopress.com',
+		'wp.com', // WordPress.tv via the Photon CDN (i0.wp.com).
+	);
+
+	return (array) apply_filters( 'hvh_companion_allowed_thumbnail_hosts', $hosts );
+}
+
+/**
+ * Is this embed URL safe to drop into an iframe?
  *
  * @param string $url Embed URL.
  * @return bool
  */
 function hvh_companion_is_allowed_embed( $url ) {
+	return hvh_companion_url_host_is_allowed( $url, hvh_companion_allowed_embed_hosts() );
+}
+
+/**
+ * Is this thumbnail URL safe to load as an image?
+ *
+ * @param string $url Thumbnail URL.
+ * @return bool
+ */
+function hvh_companion_is_allowed_thumbnail( $url ) {
+	return hvh_companion_url_host_is_allowed( $url, hvh_companion_allowed_thumbnail_hosts() );
+}
+
+/**
+ * Whether a URL is https and its host is on an allowlist.
+ *
+ * Requires an exact host or a subdomain of an allowed one (so
+ * "loom.com.evil.test" fails).
+ *
+ * @param string   $url     URL to check.
+ * @param string[] $allowed Allowed host suffixes.
+ * @return bool
+ */
+function hvh_companion_url_host_is_allowed( $url, $allowed ) {
+	if ( 'https' !== strtolower( (string) wp_parse_url( $url, PHP_URL_SCHEME ) ) ) {
+		return false;
+	}
+
 	$host = wp_parse_url( $url, PHP_URL_HOST );
 	if ( empty( $host ) ) {
 		return false;
 	}
 	$host = strtolower( $host );
 
-	foreach ( hvh_companion_allowed_embed_hosts() as $allowed ) {
-		$allowed = strtolower( $allowed );
-		if ( $host === $allowed || substr( $host, -strlen( '.' . $allowed ) ) === '.' . $allowed ) {
+	foreach ( $allowed as $suffix ) {
+		$suffix = strtolower( (string) $suffix );
+		if ( $host === $suffix || substr( $host, -strlen( '.' . $suffix ) ) === '.' . $suffix ) {
 			return true;
 		}
 	}

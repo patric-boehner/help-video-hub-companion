@@ -243,8 +243,8 @@ function hvh_companion_render_card( $video ) {
 	$runtime  = hvh_companion_format_runtime( $video['duration'] );
 	$haystack = strtolower( $video['title'] . ' ' . $video['description'] );
 
-	// Only show a thumbnail whose host is on the embed allowlist.
-	$thumb = ( '' !== $video['thumbnail'] && hvh_companion_is_allowed_embed( $video['thumbnail'] ) )
+	// Only show a thumbnail whose host is on the thumbnail allowlist.
+	$thumb = ( '' !== $video['thumbnail'] && hvh_companion_is_allowed_thumbnail( $video['thumbnail'] ) )
 		? $video['thumbnail']
 		: '';
 	?>
