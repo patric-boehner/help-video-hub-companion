@@ -1,0 +1,43 @@
+# Publishes a release when a version tag (v1.2.3) is pushed.
+#
+# The zip is built with the plugin's folder name inside it, so WordPress
+# installs and updates it in the right place. GitHub's own "Download ZIP"
+# names the folder after the branch, which WordPress treats as a different
+# plugin.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  SLUG: help-video-hub-companion
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # A tag that disagrees with the plugin header would publish an update
+      # WordPress keeps offering forever, so stop before anything is released.
+      - name: Check the tag matches the plugin version
+        run: |
+          header="$(grep -m1 -E '^ \* Version:' "$SLUG.php" | sed -E 's/^ \* Version:[[:space:]]*//')"
+          if [ "v$header" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match plugin version $header." >&2
+            exit 1
+          fi
+
+      # git archive leaves out anything marked export-ignore in .gitattributes.
+      - name: Build the plugin zip
+        run: git archive --format=zip --prefix="$SLUG/" -o "$SLUG.zip" HEAD
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "$SLUG.zip" --title "$GITHUB_REF_NAME" --generate-notes

@@ -8,7 +8,7 @@
  * Author:            Patrick Boehner
  * License:           GPL-2.0-or-later
  * Text Domain:       help-video-hub-companion
- * Update URI:        false
+ * Update URI:        https://github.com/patric-boehner/help-video-hub-companion
  *
  * @package HelpVideoHubCompanion
  */

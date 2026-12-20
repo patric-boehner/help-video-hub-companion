@@ -7,13 +7,14 @@
  * of the GitHub repository named in that header, so updates show up on the normal
  * Updates screen (and in tools like WP Umbrella) like any other plugin.
  *
- * To switch this on, set the header in help-video-hub-companion.php to the
- * repository, e.g. `Update URI: https://github.com/your-account/your-repo`.
- * While it reads `false` nothing is checked anywhere.
+ * The repository is the one named in the `Update URI` header of
+ * help-video-hub-companion.php. Set that header to `false` and nothing is
+ * checked anywhere.
  *
- * To publish an update: bump the version, tag it (v1.2.3), build the zip with
- *   git archive --format=zip --prefix=help-video-hub-companion/ -o help-video-hub-companion.zip v1.2.3
- * and attach that zip to a GitHub release for the tag.
+ * To publish an update: bump the version in help-video-hub-companion.php (the
+ * header and HVH_COMPANION_VERSION), commit, then tag that commit to match
+ * (v1.2.3) and push the tag. The Release workflow in .github/workflows builds
+ * the zip and attaches it to a GitHub release, which is what sites pick up.
  *
  * @package HelpVideoHubCompanion
  */
