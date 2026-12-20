@@ -35,7 +35,10 @@ function hvh_companion_add_videos_page() {
 		'edit_posts',
 		'hvh-companion-videos',
 		'hvh_companion_render_videos_page',
-		'dashicons-video-alt3',
+		// WordPress 7.2 draws menu icons as SVGs from its icon library; client
+		// sites on older versions would read the icon name as an image URL, so
+		// keep the Dashicon there. dashicons-video-alt3 has no automatic mapping.
+		function_exists( 'wp_is_valid_icon_name' ) ? 'core-admin/capture-video' : 'dashicons-video-alt3',
 		$position
 	);
 
@@ -291,7 +294,7 @@ function hvh_companion_render_modal() {
 		<div class="hvh-modal__bar">
 			<h2 id="hvh-modal-title" class="hvh-modal__title" data-hvh-modal-title></h2>
 			<button type="button" class="hvh-modal__close" data-hvh-close aria-label="<?php esc_attr_e( 'Close video', 'help-video-hub-companion' ); ?>">
-				<span class="dashicons dashicons-no-alt" aria-hidden="true"></span>
+				<?php echo hvh_companion_admin_icon( 'close', 'no-alt', '', 24 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core SVG from wp_get_icon(), or a span escaped in hvh_companion_admin_icon(). ?>
 			</button>
 		</div>
 		<div class="hvh-modal__embed">
@@ -300,6 +303,42 @@ function hvh_companion_render_modal() {
 		<p class="hvh-modal__desc" data-hvh-modal-desc></p>
 	</dialog>
 	<?php
+}
+
+/**
+ * An admin icon: WordPress 7.2's SVG where available, else the matching Dashicon.
+ *
+ * Core swaps Dashicons for its new SVG icons only in the admin menu and admin
+ * bar; icons inside our own screens have to opt in. wp_get_icon() exists from
+ * 7.1 but the core-admin collection only from 7.2, so an empty result also
+ * falls back. Both forms are decorative (aria-hidden): the surrounding control
+ * keeps the accessible name.
+ * Client sites can run any version from 6.0 up.
+ *
+ * @param string $icon     Icon name in core's core-admin collection, e.g. 'close'.
+ * @param string $dashicon Fallback Dashicon slug, without the "dashicons-" prefix.
+ * @param string $class    Optional extra class names for the icon element.
+ * @param int    $size     SVG width/height in pixels. Default 20, the Dashicon size.
+ * @return string Icon markup, safe to output as-is.
+ */
+function hvh_companion_admin_icon( $icon, $dashicon, $class = '', $size = 20 ) {
+	if ( function_exists( 'wp_get_icon' ) ) {
+		$svg = wp_get_icon(
+			'core-admin/' . $icon,
+			array(
+				'size'  => $size,
+				'class' => $class,
+			)
+		);
+		if ( '' !== $svg ) {
+			return $svg;
+		}
+	}
+
+	return sprintf(
+		'<span class="%s" aria-hidden="true"></span>',
+		esc_attr( trim( 'dashicons dashicons-' . $dashicon . ' ' . $class ) )
+	);
 }
 
 /**
