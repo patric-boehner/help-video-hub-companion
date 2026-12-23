@@ -22,11 +22,10 @@ define( 'HVH_COMPANION_VERSION', '0.6.0' );
 define( 'HVH_COMPANION_PATH', plugin_dir_path( __FILE__ ) );
 define( 'HVH_COMPANION_URL', plugin_dir_url( __FILE__ ) );
 
-// The hub every install pulls from, so a site only needs its key. Set this to
-// the production hub (https://…) before release. A site can point elsewhere —
-// a local or staging hub — with define( 'HVH_COMPANION_HUB_URL', '…' ) in
-// wp-config.php, which takes precedence.
-define( 'HVH_COMPANION_DEFAULT_HUB_URL', '' );
+// The hub every install pulls from, so a site only needs its key. A site can
+// point elsewhere — a local or staging hub — with
+// define( 'HVH_COMPANION_HUB_URL', '…' ) in wp-config.php, which takes precedence.
+define( 'HVH_COMPANION_DEFAULT_HUB_URL', 'https://app.patrickboehner.com' );
 
 require_once HVH_COMPANION_PATH . 'includes/connection.php';
 require_once HVH_COMPANION_PATH . 'includes/settings.php';
