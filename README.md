@@ -33,13 +33,20 @@ posts. Only administrators can see the settings.
 The hub's address is built into the plugin, so a site only needs its access key. There
 is no address to enter.
 
-To point a site at a different hub, such as a staging or local copy or a hub of your
-own, add this to the site's `wp-config.php`. It takes precedence over the built-in
-address:
+**If you run your own hub, you need to replace that address with yours.** The one that
+ships in the plugin is the author's hub, and your keys won't work there. Add this to
+each site's `wp-config.php`, which takes precedence over the built-in address:
 
 ```php
 define( 'HVH_COMPANION_HUB_URL', 'https://your-hub.example.com' );
 ```
+
+The same line points a single site at a staging or local hub.
+
+If you'd rather build your own address in, change `HVH_COMPANION_DEFAULT_HUB_URL` in
+`help-video-hub-companion.php` in your own copy of the plugin. Updates from this
+repository's releases would put the original address back, so only do that if you
+release your copy yourself.
 
 The address has to start with `https://`, because the key is sent with every request.
 
