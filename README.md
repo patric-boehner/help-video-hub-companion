@@ -30,8 +30,8 @@ posts. Only administrators can see the settings.
 
 ## Which hub it talks to
 
-The hub's address is built into the plugin (`https://app.patrickboehner.com`), so a site
-only needs its access key. There is no address to enter.
+The hub's address is built into the plugin, so a site only needs its access key. There
+is no address to enter.
 
 To point a site at a different hub, such as a staging or local copy or a hub of your
 own, add this to the site's `wp-config.php`. It takes precedence over the built-in
